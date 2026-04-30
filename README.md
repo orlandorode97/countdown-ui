@@ -2,6 +2,8 @@
 
 A terminal user interface (TUI) application that shows a real-time countdown to your next Google Calendar meeting with large text display.
 
+[Privacy Policy](https://orlandorode97.github.io/countdown-ui/privacy.html)
+
 ## Features
 
 - **Device Authorization Flow**: Secure Google OAuth2 authentication without embedding a browser

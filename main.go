@@ -9,6 +9,7 @@ import (
 	"countdown-tui/internal/config"
 	"countdown-tui/internal/ui"
 	tea "charm.land/bubbletea/v2"
+	"golang.org/x/oauth2"
 )
 
 func main() {
@@ -27,19 +28,24 @@ func run() error {
 	}
 
 	if !store.Exists() {
-		p := tea.NewProgram(model)
-		_, err := p.Run()
-		return err
+		return runAuthFlow(model)
 	}
 
 	token, err := store.Load()
 	if err != nil || !token.Valid() {
-		// Treat invalid token as if not authenticated
-		p := tea.NewProgram(model)
-		_, err := p.Run()
-		return err
+		return runAuthFlow(model)
 	}
 
+	return runAuthenticated(model, token)
+}
+
+func runAuthFlow(model ui.Model) error {
+	p := tea.NewProgram(model)
+	_, err := p.Run()
+	return err
+}
+
+func runAuthenticated(model ui.Model, token *oauth2.Token) error {
 	model.Token = token
 	model.AuthState = ui.AuthStateAuthenticated
 

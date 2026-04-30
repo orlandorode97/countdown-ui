@@ -28,15 +28,17 @@ type Model struct {
 	AuthError       string
 
 	// Calendar data
-	NextEvent    *calendar.Event
-	TimeUntil    time.Duration
-	CalendarSvc  interface{}
-	Token        *oauth2.Token
+	NextEvent   *calendar.Event
+	TimeUntil   time.Duration
+	CalendarSvc interface{}
+	Token       *oauth2.Token
 
 	// UI
-	Width       int
-	Height      int
-	LastError   string
+	Width     int
+	Height    int
+	LastError string
+	ScrollPos int
+	DescLines []string
 
 	// Refresh timer
 	LastRefresh time.Time
@@ -98,4 +100,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) View() tea.View {
 	return View(m)
+}
+
+func (m *Model) getDescHeight() int {
+	if m.Height == 0 {
+		return 5
+	}
+	// Fixed UI: title(1) + spacing(2) + countdown(3-4) + spacing(1) + event header(1-2) + help(1-2)
+	fixed := 10
+	if m.Height < 20 {
+		fixed -= 2
+	}
+	avail := m.Height - fixed
+	if avail < 1 {
+		avail = 1
+	}
+	return avail
 }

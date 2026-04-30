@@ -1,6 +1,7 @@
 package calendar
 
 import (
+	"sort"
 	"time"
 
 	calendar "google.golang.org/api/calendar/v3"
@@ -59,16 +60,12 @@ func (c *Client) GetNextEvent() (*Event, error) {
 		allEvents = append(allEvents, events.Items...)
 	}
 
-	// Sort all events by start time (insertion sort)
-	for i := 0; i < len(allEvents)-1; i++ {
-		for j := i + 1; j < len(allEvents); j++ {
-			evI := convertEvent(allEvents[i])
-			evJ := convertEvent(allEvents[j])
-			if evI.StartTime.After(evJ.StartTime) {
-				allEvents[i], allEvents[j] = allEvents[j], allEvents[i]
-			}
-		}
-	}
+ 	// Sort all events by start time
+	sort.Slice(allEvents, func(i, j int) bool {
+		evI := convertEvent(allEvents[i])
+		evJ := convertEvent(allEvents[j])
+		return evI.StartTime.Before(evJ.StartTime)
+	})
 
 	for _, item := range allEvents {
 		ev := convertEvent(item)
@@ -97,6 +94,9 @@ func convertEvent(e *calendar.Event) *Event {
 	if e.Start.DateTime != "" {
 		if t, err := time.Parse(time.RFC3339, e.Start.DateTime); err == nil {
 			event.StartTime = t
+		}
+		if t, err := time.Parse(time.RFC3339, e.End.DateTime); err == nil {
+			event.EndTime = t
 		}
 		if t, err := time.Parse(time.RFC3339, e.End.DateTime); err == nil {
 			event.EndTime = t

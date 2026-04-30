@@ -70,7 +70,10 @@ func (a *Auth) StartDeviceAuth(ctx context.Context) (*DeviceAuthData, error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
+		body, readErr := io.ReadAll(resp.Body)
+		if readErr != nil {
+			return nil, fmt.Errorf("cannot read error response: %w", readErr)
+		}
 		return nil, fmt.Errorf("device auth failed: %s", string(body))
 	}
 

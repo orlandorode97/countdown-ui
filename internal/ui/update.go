@@ -18,16 +18,48 @@ func Update(m Model, msg tea.Msg) (Model, tea.Cmd) {
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
-		case "r":
-			// Manual refresh
-			if m.CalendarSvc != nil {
-				return m, fetchCalendarEvents(m.CalendarSvc.(*calendar.Client))
+	case "r":
+		client, ok := m.CalendarSvc.(*calendar.Client)
+		if !ok {
+			return m, nil
+		}
+		return m, fetchCalendarEvents(client)
+		case "up", "k":
+			if m.ScrollPos > 0 {
+				m.ScrollPos--
 			}
+	case "down", "j":
+		if len(m.DescLines) > 0 {
+			descHeight := m.getDescHeight()
+			maxScroll := len(m.DescLines) - descHeight
+			if maxScroll < 0 {
+				maxScroll = 0
+			}
+			if m.ScrollPos < maxScroll {
+				m.ScrollPos++
+			}
+		}
 		}
 
 	case tea.WindowSizeMsg:
 		m.Width = msg.Width
 		m.Height = msg.Height
+		if m.NextEvent != nil && m.NextEvent.Description != "" {
+			desc := renderHTMLToText(m.NextEvent.Description)
+			availWidth := m.Width - 4
+			if availWidth < 20 {
+				availWidth = 20
+			}
+			m.DescLines = wrapLines(desc, availWidth)
+			descHeight := m.getDescHeight()
+			maxScroll := len(m.DescLines) - descHeight
+			if maxScroll < 0 {
+				maxScroll = 0
+			}
+			if m.ScrollPos > maxScroll {
+				m.ScrollPos = maxScroll
+			}
+		}
 
 	case AuthDataMsg:
 		m.UserCode = msg.UserCode
@@ -36,28 +68,24 @@ func Update(m Model, msg tea.Msg) (Model, tea.Cmd) {
 		m.AuthExpiry = msg.Expiry
 		m.AuthInterval = msg.Interval
 		m.AuthState = AuthStateNeedAuth
-
-		// Start polling for token
 		return m, pollForToken(m)
 
 	case AuthSuccessMsg:
 		m.Token = msg.Token
 		m.AuthState = AuthStateAuthenticated
-
 		if err := saveTokenAndInit(msg.Token, &m); err != nil {
 			m.AuthState = AuthStateError
 			m.AuthError = err.Error()
 			return m, nil
 		}
-
-		// Start calendar refresh and tick
-		if client, ok := m.CalendarSvc.(*calendar.Client); ok {
-			return m, tea.Batch(
-				fetchCalendarEvents(client),
-				tickCmd(),
-			)
+		client, ok := m.CalendarSvc.(*calendar.Client)
+		if !ok {
+			return m, nil
 		}
-		return m, nil
+		return m, tea.Batch(
+			fetchCalendarEvents(client),
+			tickCmd(),
+		)
 
 	case AuthErrorMsg:
 		m.AuthState = AuthStateError
@@ -66,44 +94,54 @@ func Update(m Model, msg tea.Msg) (Model, tea.Cmd) {
 	case CalendarRefreshMsg:
 		m.NextEvent = msg.Event
 		m.LastRefresh = time.Now()
-
-		// Schedule next refresh in 15 seconds
-		return m, tea.Tick(time.Second*15, func(t time.Time) tea.Msg {
+		m.ScrollPos = 0
+		if msg.Event != nil && msg.Event.Description != "" {
+			desc := renderHTMLToText(msg.Event.Description)
+			availWidth := m.Width
+			if availWidth == 0 {
+				availWidth = 80
+			}
+			availWidth -= 4
+			if availWidth < 20 {
+				availWidth = 20
+			}
+			m.DescLines = wrapLines(desc, availWidth)
+		} else {
+			m.DescLines = nil
+		}
+		return m, tea.Tick(15*time.Second, func(t time.Time) tea.Msg {
 			return CalendarFetchMsg{}
 		})
 
 	case CalendarErrorMsg:
 		m.LastError = msg.Error
-		// Schedule next refresh even on error to keep the cycle going
-		return m, tea.Tick(time.Second*15, func(t time.Time) tea.Msg {
+		return m, tea.Tick(15*time.Second, func(t time.Time) tea.Msg {
 			return CalendarFetchMsg{}
 		})
 
 	case CalendarFetchMsg:
-		if client, ok := m.CalendarSvc.(*calendar.Client); ok {
-			return m, fetchCalendarEvents(client)
+		client, ok := m.CalendarSvc.(*calendar.Client)
+		if !ok {
+			return m, nil
 		}
+		return m, fetchCalendarEvents(client)
 
 	case TickMsg:
-		// Update countdown
-		if m.NextEvent != nil {
-			now := time.Now()
-
-			// Check if event has ended
-			if now.After(m.NextEvent.EndTime) {
-				// Event has ended, clear it and refresh calendar
-				m.TimeUntil = 0
-				m.NextEvent = nil
-				if m.CalendarSvc != nil {
-					return m, fetchCalendarEvents(m.CalendarSvc.(*calendar.Client))
-				}
-			} else if now.Before(m.NextEvent.StartTime) {
-				// Event hasn't started yet
-				m.TimeUntil = m.NextEvent.StartTime.Sub(now)
-			} else {
-				// Event is in progress
-				m.TimeUntil = -now.Sub(m.NextEvent.StartTime) // negative = elapsed
+		if m.NextEvent == nil {
+			return m, tickCmd()
+		}
+		now := time.Now()
+		if now.After(m.NextEvent.EndTime) {
+			m.TimeUntil = 0
+			m.NextEvent = nil
+			client, ok := m.CalendarSvc.(*calendar.Client)
+			if ok {
+				return m, fetchCalendarEvents(client)
 			}
+		} else if now.Before(m.NextEvent.StartTime) {
+			m.TimeUntil = m.NextEvent.StartTime.Sub(now)
+		} else {
+			m.TimeUntil = -now.Sub(m.NextEvent.StartTime)
 		}
 		return m, tickCmd()
 	}
@@ -132,14 +170,11 @@ func startAuthFlow() tea.Msg {
 	if err != nil {
 		return AuthErrorMsg{Error: fmt.Errorf("auth: %w", err).Error()}
 	}
-
-	// Start device auth
 	ctx := context.Background()
 	data, err := a.StartDeviceAuth(ctx)
 	if err != nil {
 		return AuthErrorMsg{Error: fmt.Errorf("device auth: %w", err).Error()}
 	}
-
 	return AuthDataMsg{
 		UserCode:        data.UserCode,
 		VerificationURI: data.VerificationURI,
@@ -153,7 +188,6 @@ func saveTokenAndInit(token *oauth2.Token, m *Model) error {
 	if token == nil {
 		return fmt.Errorf("cannot initialize: token is nil")
 	}
-
 	store, err := config.NewTokenStore()
 	if err != nil {
 		return fmt.Errorf("token store: %w", err)
@@ -161,17 +195,14 @@ func saveTokenAndInit(token *oauth2.Token, m *Model) error {
 	if err := store.Save(token); err != nil {
 		return fmt.Errorf("save token: %w", err)
 	}
-
 	a, err := auth.New("credentials.json")
 	if err != nil {
 		return fmt.Errorf("auth: %w", err)
 	}
-
 	srv, err := a.CreateCalendarClient(token)
 	if err != nil {
 		return fmt.Errorf("calendar client: %w", err)
 	}
-
 	client := calendar.NewClient(srv)
 	m.CalendarSvc = client
 	return nil
@@ -183,7 +214,6 @@ func pollForToken(m Model) tea.Cmd {
 		if err != nil {
 			return AuthErrorMsg{Error: fmt.Errorf("auth: %w", err).Error()}
 		}
-
 		data := &auth.DeviceAuthData{
 			UserCode:        m.UserCode,
 			DeviceCode:      m.DeviceCode,
@@ -191,17 +221,14 @@ func pollForToken(m Model) tea.Cmd {
 			Expiry:          m.AuthExpiry,
 			Interval:        m.AuthInterval,
 		}
-
 		ctx := context.Background()
 		token, err := a.WaitForToken(ctx, data)
 		if err != nil {
 			return AuthErrorMsg{Error: fmt.Errorf("token polling: %w", err).Error()}
 		}
-
 		if token == nil {
 			return AuthErrorMsg{Error: "token polling returned nil token"}
 		}
-
 		return AuthSuccessMsg{Token: token}
 	}
 }

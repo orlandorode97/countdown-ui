@@ -62,6 +62,9 @@ go build -o countdown-tui .
 5. Authorize the application to access your Google Calendar
 6. The TUI will automatically proceed to show your countdown
 
+## In action
+<img width="600" alt="Screen Shot 2022-02-14 at 15 43 03" src="countdown-ui.gif">
+
 ## Usage
 
 - The countdown displays time remaining to your next meeting today

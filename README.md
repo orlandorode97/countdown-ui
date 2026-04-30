@@ -1,4 +1,4 @@
-# Google Calendar Countdown TUI
+# Countdown UI
 
 A terminal user interface (TUI) application that shows a real-time countdown to your next Google Calendar meeting with large text display.
 

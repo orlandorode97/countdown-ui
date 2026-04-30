@@ -1,0 +1,19 @@
+# Binary
+countdown-tui
+
+# Sensitive files
+credentials.json
+token.json
+
+# Go
+*.o
+*.so
+*.dll
+*.exe
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
